@@ -7,6 +7,8 @@ export const ENABLE_MOUSE = '\x1b[?1000h\x1b[?1002h\x1b[?1006h';
 export const DISABLE_MOUSE = '\x1b[?1006l\x1b[?1002l\x1b[?1000l';
 export const BEGIN_SYNC = '\x1b[?2026h';
 export const END_SYNC = '\x1b[?2026l';
+export const DISABLE_WRAP = '\x1b[?7l';
+export const ENABLE_WRAP = '\x1b[?7h';
 export const RESET = '\x1b[0m';
 
 export const BOLD = '\x1b[1m';
@@ -91,7 +93,8 @@ function isFullWidthCodePoint(cp) {
     cp <= 0x115f ||
     cp === 0x2329 ||
     cp === 0x232a ||
-    (cp >= 0x2600 && cp <= 0x27bf) ||
+    (cp >= 0x2600 && cp <= 0x270f) ||
+    (cp >= 0x2720 && cp <= 0x27bf) ||
     (cp >= 0x2e80 && cp <= 0x303e) ||
     (cp >= 0x3040 && cp <= 0xa4cf) ||
     (cp >= 0xac00 && cp <= 0xd7a3) ||

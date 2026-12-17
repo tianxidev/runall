@@ -7,7 +7,9 @@ import {
   CLEAR_SCREEN,
   DIM,
   DISABLE_MOUSE,
+  DISABLE_WRAP,
   ENABLE_MOUSE,
+  ENABLE_WRAP,
   END_SYNC,
   ENTER_ALT_SCREEN,
   EXIT_ALT_SCREEN,
@@ -57,6 +59,40 @@ export class TuiApp {
     this.bindProcessHooks = options.bindProcessHooks !== false;
     this.locale = normalizeLocale(options.locale) || detectLocale();
     this.copyFn = typeof options.copyFn === 'function' ? options.copyFn : copyToClipboard;
+    this.platform = options.platform || process.platform;
+    this.env = options.env || process.env;
+
+    const isWindows = this.platform === 'win32';
+    const isModernWinTerm = Boolean(
+      this.env.WT_SESSION ||
+        this.env.TERM_PROGRAM ||
+        this.env.ConEmuPID ||
+        this.env.TERM === 'xterm-256color'
+    );
+    this.useAsciiIcons = isWindows;
+    this.useAsciiBorders = isWindows && !isModernWinTerm;
+    this.reserveBottomRow = isWindows && !isModernWinTerm;
+    this.glyphs = {
+      running: this.useAsciiIcons ? '*' : '●',
+      restarting: this.useAsciiIcons ? '~' : '↻',
+      error: this.useAsciiIcons ? 'x' : '✕',
+      stopped: this.useAsciiIcons ? '-' : '○',
+      all: this.useAsciiIcons ? '@' : '◈',
+      stderrBar: this.useAsciiBorders ? '|' : '│',
+      ellipsis: this.useAsciiIcons ? '...' : '…',
+      thumb: this.useAsciiBorders ? '#' : '┃',
+      topLeft: this.useAsciiBorders ? '+' : '┌',
+      topMid: this.useAsciiBorders ? '+' : '┬',
+      topRight: this.useAsciiBorders ? '+' : '┐',
+      midLeft: this.useAsciiBorders ? '+' : '├',
+      midCross: this.useAsciiBorders ? '+' : '┼',
+      midRight: this.useAsciiBorders ? '+' : '┤',
+      botLeft: this.useAsciiBorders ? '+' : '└',
+      botMid: this.useAsciiBorders ? '+' : '┴',
+      botRight: this.useAsciiBorders ? '+' : '┘',
+      horiz: this.useAsciiBorders ? '-' : '─',
+      vert: this.useAsciiBorders ? '|' : '│',
+    };
 
     this.selectMode = false;
     this._lastVisibleEntries = [];
@@ -163,7 +199,9 @@ export class TuiApp {
       this.stdin.resume();
     }
 
-    this.stdout.write(`${ENTER_ALT_SCREEN}${HIDE_CURSOR}${ENABLE_MOUSE}${CLEAR_SCREEN}`);
+    this.stdout.write(
+      `${ENTER_ALT_SCREEN}${HIDE_CURSOR}${DISABLE_WRAP}${ENABLE_MOUSE}${CLEAR_SCREEN}`
+    );
     this.render();
   }
 
@@ -199,7 +237,9 @@ export class TuiApp {
     }
 
     try {
-      this.stdout.write(`${DISABLE_MOUSE}${SHOW_CURSOR}${EXIT_ALT_SCREEN}${RESET}`);
+      this.stdout.write(
+        `${DISABLE_MOUSE}${ENABLE_WRAP}${SHOW_CURSOR}${EXIT_ALT_SCREEN}${RESET}`
+      );
     } catch {}
 
     if (this.stdin.isTTY && typeof this.stdin.setRawMode === 'function') {
@@ -588,6 +628,18 @@ export class TuiApp {
         continue;
       }
 
+      if (rest.startsWith('\x1b[M') && rest.length >= 6) {
+        const cb = rest.charCodeAt(3) - 32;
+        const cx = rest.charCodeAt(4) - 32;
+        const cy = rest.charCodeAt(5) - 32;
+        const isRelease = (cb & 3) === 3;
+        const button = isRelease ? 0 : cb;
+        const kind = isRelease ? 'm' : 'M';
+        this._handleMouse(button, cx, cy, kind);
+        i += 6;
+        continue;
+      }
+
       const csiMatch = CSI_KEY_REGEX.exec(rest);
       if (csiMatch) {
         this._handleEscapeKey(csiMatch[0]);
@@ -938,9 +990,13 @@ export class TuiApp {
     }
   }
 
+  _getEffectiveRows(rawRows = this.stdout.rows || 24) {
+    return this.reserveBottomRow ? Math.max(8, rawRows - 1) : rawRows;
+  }
+
   _computeLayout() {
     const cols = this.stdout.columns || 80;
-    const rows = this.stdout.rows || 24;
+    const rows = this._getEffectiveRows(this.stdout.rows || 24);
 
     let maxNameWidth = 3;
     for (const task of this.runner.tasks) {
@@ -1009,31 +1065,34 @@ export class TuiApp {
   }
 
   _getStatusIcon(task) {
-    if (task.status === 'running') return `${FG_GREEN}●${RESET}`;
-    if (task.status === 'restarting') return `${FG_YELLOW}↻${RESET}`;
-    if (task.status === 'exited' && task.exitCode !== 0) return `${FG_RED}✕${RESET}`;
-    return `${FG_GRAY}○${RESET}`;
+    const g = this.glyphs;
+    if (task.status === 'running') return `${FG_GREEN}${g.running}${RESET}`;
+    if (task.status === 'restarting') return `${FG_YELLOW}${g.restarting}${RESET}`;
+    if (task.status === 'exited' && task.exitCode !== 0) return `${FG_RED}${g.error}${RESET}`;
+    return `${FG_GRAY}${g.stopped}${RESET}`;
   }
 
   _getStatusPlainIcon(task) {
-    if (task.status === 'running') return '●';
-    if (task.status === 'restarting') return '↻';
-    if (task.status === 'exited' && task.exitCode !== 0) return '✕';
-    return '○';
+    const g = this.glyphs;
+    if (task.status === 'running') return g.running;
+    if (task.status === 'restarting') return g.restarting;
+    if (task.status === 'exited' && task.exitCode !== 0) return g.error;
+    return g.stopped;
   }
 
   _getStatusBadge(task) {
     const t = this._t();
-    if (task.status === 'running') return `${FG_GREEN}● ${t.statusRunning}${RESET}`;
-    if (task.status === 'restarting') return `${FG_YELLOW}↻ ${t.statusRestarting}${RESET}`;
-    if (task.status === 'stopped') return `${FG_GRAY}○ ${t.statusStopped}${RESET}`;
+    const g = this.glyphs;
+    if (task.status === 'running') return `${FG_GREEN}${g.running} ${t.statusRunning}${RESET}`;
+    if (task.status === 'restarting') return `${FG_YELLOW}${g.restarting} ${t.statusRestarting}${RESET}`;
+    if (task.status === 'stopped') return `${FG_GRAY}${g.stopped} ${t.statusStopped}${RESET}`;
     if (task.status === 'exited') {
       const codeText = task.exitCode != null ? `:${task.exitCode}` : '';
       const color = task.exitCode === 0 ? FG_GRAY : FG_RED;
-      const icon = task.exitCode === 0 ? '○' : '✕';
+      const icon = task.exitCode === 0 ? g.stopped : g.error;
       return `${color}${icon} ${t.statusExited}${codeText}${RESET}`;
     }
-    return `${FG_GRAY}○ ${t.statusIdle}${RESET}`;
+    return `${FG_GRAY}${g.stopped} ${t.statusIdle}${RESET}`;
   }
 
   _formatEntryLine(entry, showTaskPrefix) {
@@ -1048,7 +1107,10 @@ export class TuiApp {
     if (entry.stream === 'system') {
       body = `${FG_GRAY}${body}${RESET}`;
     } else if (entry.stream === 'stderr') {
-      body = body.indexOf('\x1b[') === -1 ? `${FG_RED}${body}${RESET}` : `${FG_RED}│${RESET} ${body}`;
+      body =
+        body.indexOf('\x1b[') === -1
+          ? `${FG_RED}${body}${RESET}`
+          : `${FG_RED}${this.glyphs.stderrBar}${RESET} ${body}`;
     }
 
     return `${timePart}${prefixPart} ${body}`;
@@ -1144,12 +1206,13 @@ export class TuiApp {
     const state = this.tabStates[tabIdx];
     const pointer = isSelected ? '>' : ' ';
 
+    const g = this.glyphs;
     let icon;
     let name;
     let badge = '';
 
     if (tabIdx === 0) {
-      icon = `${FG_CYAN}◈${RESET}`;
+      icon = `${FG_CYAN}${g.all}${RESET}`;
       name = this._t().allTab;
       if (state.unread > 0) {
         badge = `${FG_YELLOW}(${state.unread > 99 ? '99+' : state.unread})${RESET}`;
@@ -1172,12 +1235,12 @@ export class TuiApp {
     const prefixWidth = visibleWidth(prefix);
     const gap = badgeWidth > 0 ? 1 : 0;
     const nameMax = Math.max(1, width - prefixWidth - badgeWidth - gap - 1);
-    const nameText = truncateAnsi(name, nameMax);
+    const nameText = truncateAnsi(name, nameMax, g.ellipsis);
     const nameWidth = visibleWidth(nameText);
     const spacerCount = Math.max(0, width - prefixWidth - nameWidth - badgeWidth - 1);
 
     if (isSelected) {
-      const plainIcon = tabIdx === 0 ? '◈' : this._getStatusPlainIcon(this.runner.tasks[tabIdx - 1]);
+      const plainIcon = tabIdx === 0 ? g.all : this._getStatusPlainIcon(this.runner.tasks[tabIdx - 1]);
       const plainBadge = badgeWidth > 0 ? stripAnsi(badge) : '';
       const rawLine = ` ${pointer} ${plainIcon} ${nameText}${' '.repeat(spacerCount)}${plainBadge} `;
       return `${BG_ACCENT}${BOLD}${FG_WHITE}${padRightAnsi(rawLine, width)}${RESET}`;
@@ -1209,7 +1272,7 @@ export class TuiApp {
     }
 
     const leftMax = Math.max(1, logWidth - scrollTagWidth - 2);
-    const trimmedLeft = truncateAnsi(leftText, leftMax);
+    const trimmedLeft = truncateAnsi(leftText, leftMax, this.glyphs.ellipsis);
     const leftWidth = visibleWidth(trimmedLeft);
     const gap = Math.max(1, logWidth - leftWidth - scrollTagWidth - 1);
     const full = `${trimmedLeft}${' '.repeat(gap)}${scrollTag} `;
@@ -1265,8 +1328,9 @@ export class TuiApp {
   render() {
     if (this.cleanedUp) return;
     const t = this._t();
+    const g = this.glyphs;
     const cols = this.stdout.columns || 80;
-    const rows = this.stdout.rows || 24;
+    const rows = this._getEffectiveRows(this.stdout.rows || 24);
 
     if (cols < 40 || rows < 8) {
       const msg = t.windowTooSmall;
@@ -1308,7 +1372,9 @@ export class TuiApp {
     this._viewportStartLine = startLine;
     this._viewportTotalLines = totalLines;
     const sb = this._computeScrollbar(totalLines, bodyHeight, scrollOffset, scrollbarCol);
-    const thumbChar = this.draggingScrollbar ? `${FG_YELLOW}┃${RESET}` : `${FG_CYAN}┃${RESET}`;
+    const thumbChar = this.draggingScrollbar
+      ? `${FG_YELLOW}${g.thumb}${RESET}`
+      : `${FG_CYAN}${g.thumb}${RESET}`;
     const normSel = this._getNormalizedSelection();
     const showSelection = Boolean(
       normSel &&
@@ -1318,9 +1384,12 @@ export class TuiApp {
     );
 
     const border = text => `${FG_GRAY}${text}${RESET}`;
+    const vBar = border(g.vert);
     const frame = [];
 
-    const topBorder = border(`┌${'─'.repeat(sidebarWidth)}┬${'─'.repeat(logWidth)}┐`);
+    const topBorder = border(
+      `${g.topLeft}${g.horiz.repeat(sidebarWidth)}${g.topMid}${g.horiz.repeat(logWidth)}${g.topRight}`
+    );
     frame.push(`${moveTo(1, 1)}${topBorder}`);
 
     const leftHeader = padRightAnsi(
@@ -1335,9 +1404,11 @@ export class TuiApp {
       totalLines,
       bodyHeight
     );
-    frame.push(`${moveTo(2, 1)}${border('│')}${leftHeader}${border('│')}${rightHeader}${border('│')}`);
+    frame.push(`${moveTo(2, 1)}${vBar}${leftHeader}${vBar}${rightHeader}${vBar}`);
 
-    const headerSep = border(`├${'─'.repeat(sidebarWidth)}┼${'─'.repeat(logWidth)}┤`);
+    const headerSep = border(
+      `${g.midLeft}${g.horiz.repeat(sidebarWidth)}${g.midCross}${g.horiz.repeat(logWidth)}${g.midRight}`
+    );
     frame.push(`${moveTo(3, 1)}${headerSep}`);
 
     for (let rowIdx = 0; rowIdx < bodyHeight; rowIdx++) {
@@ -1363,22 +1434,23 @@ export class TuiApp {
       }
       const isThumb =
         sb.scrollable && rowIdx >= sb.thumbTop && rowIdx < sb.thumbTop + sb.thumbHeight;
-      const rightBorderChar = isThumb ? thumbChar : border('│');
+      const rightBorderChar = isThumb ? thumbChar : vBar;
       frame.push(
-        `${moveTo(4 + rowIdx, 1)}${border('│')}${leftCell}${border('│')}${textCell} ${rightBorderChar}`
+        `${moveTo(4 + rowIdx, 1)}${vBar}${leftCell}${vBar}${textCell} ${rightBorderChar}`
       );
     }
 
-    const footerSep = border(`├${'─'.repeat(sidebarWidth)}┴${'─'.repeat(logWidth)}┤`);
+    const footerSep = border(
+      `${g.midLeft}${g.horiz.repeat(sidebarWidth)}${g.botMid}${g.horiz.repeat(logWidth)}${g.midRight}`
+    );
     frame.push(`${moveTo(rows - 2, 1)}${footerSep}`);
 
-    const helpText = this.toastText
-      ? ` ${FG_YELLOW}${this.toastText}${RESET}`
-      : t.helpBar;
+    const defaultHelpBar = this.useAsciiIcons ? t.helpBarAscii : t.helpBar;
+    const helpText = this.toastText ? ` ${FG_YELLOW}${this.toastText}${RESET}` : defaultHelpBar;
     const footerContent = padRightAnsi(helpText, cols - 2);
-    frame.push(`${moveTo(rows - 1, 1)}${border('│')}${footerContent}${border('│')}`);
+    frame.push(`${moveTo(rows - 1, 1)}${vBar}${footerContent}${vBar}`);
 
-    const bottomBorder = border(`└${'─'.repeat(cols - 2)}┘`);
+    const bottomBorder = border(`${g.botLeft}${g.horiz.repeat(cols - 2)}${g.botRight}`);
     frame.push(`${moveTo(rows, 1)}${bottomBorder}`);
 
     this.lastRenderAt = Date.now();

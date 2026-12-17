@@ -58,15 +58,27 @@ function runClipboardCommand(cmd, args, text, timeoutMs = 2000) {
 
 function getPlatformCommands() {
   if (process.platform === 'darwin') {
-    return [['pbcopy', []]];
+    return [['pbcopy', [], 2000]];
   }
   if (process.platform === 'win32') {
-    return [['clip', []]];
+    return [
+      [
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          '[Console]::InputEncoding=[System.Text.Encoding]::UTF8; Set-Clipboard -Value ([Console]::In.ReadToEnd())',
+        ],
+        4000,
+      ],
+      ['clip', [], 2000],
+    ];
   }
   return [
-    ['wl-copy', []],
-    ['xclip', ['-selection', 'clipboard']],
-    ['xsel', ['--clipboard', '--input']],
+    ['wl-copy', [], 2000],
+    ['xclip', ['-selection', 'clipboard'], 2000],
+    ['xsel', ['--clipboard', '--input'], 2000],
   ];
 }
 
@@ -77,8 +89,8 @@ export async function copyToClipboard(text, options = {}) {
   const content = String(text || '');
   const commands = getPlatformCommands();
 
-  for (const [cmd, args] of commands) {
-    const ok = await runClipboardCommand(cmd, args, content);
+  for (const [cmd, args, timeoutMs] of commands) {
+    const ok = await runClipboardCommand(cmd, args, content, timeoutMs);
     if (ok) {
       return { ok: true, method: cmd };
     }

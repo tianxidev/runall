@@ -163,6 +163,7 @@ export class TaskRunner extends EventEmitter {
         shell: true,
         cwd: this.cwd,
         detached: process.platform !== 'win32',
+        windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
         env,
       });

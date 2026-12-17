@@ -7,10 +7,22 @@ import { TaskRunner } from '../src/runner.js';
 import { TuiApp } from '../src/tui.js';
 import { detectLocale, getMessages, normalizeLocale } from '../src/i18n.js';
 
+function readVersion() {
+  try {
+    const pkgUrl = new URL('../package.json', import.meta.url);
+    const data = JSON.parse(readFileSync(pkgUrl, 'utf-8'));
+    return data.version || '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
 function parseArgs(argv) {
   const options = {
     help: false,
+    version: false,
     plain: false,
+    forceTui: false,
     autoRestart: false,
     lang: null,
   };
@@ -20,8 +32,12 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === '-h' || arg === '--help') {
       options.help = true;
+    } else if (arg === '-v' || arg === '--version') {
+      options.version = true;
     } else if (arg === '--plain' || arg === '--no-tui') {
       options.plain = true;
+    } else if (arg === '--tui') {
+      options.forceTui = true;
     } else if (arg === '--restart' || arg === '--auto-restart') {
       options.autoRestart = true;
     } else if (arg === '--lang' || arg.startsWith('--lang=')) {
@@ -49,6 +65,11 @@ function parseArgs(argv) {
 
 const { options, positional } = parseArgs(process.argv.slice(2));
 const locale = options.lang || detectLocale();
+
+if (options.version) {
+  console.log(readVersion());
+  process.exit(0);
+}
 
 if (options.help) {
   console.log(getMessages(locale).cliHelp);
@@ -92,7 +113,8 @@ for (const name of rawScripts) {
   }
 }
 
-const useTui = !options.plain && Boolean(process.stdout.isTTY && process.stdin.isTTY);
+const useTui =
+  !options.plain && (options.forceTui || Boolean(process.stdout.isTTY && process.stdin.isTTY));
 
 const runner = new TaskRunner({
   pm,

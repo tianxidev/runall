@@ -85,12 +85,15 @@ const MESSAGES = {
     nothingToCopy: '当前没有可复制的日志',
     copyFailed: '复制到剪贴板失败',
     helpBar: ` ${FG_CYAN}↑/↓${RESET} 切标签 ${FG_CYAN}u/d${RESET} 滚 ${FG_CYAN}f${RESET} 追尾 ${FG_CYAN}v${RESET} 选中 ${FG_CYAN}y${RESET} 复制 ${FG_CYAN}r${RESET} 重启 ${FG_CYAN}x${RESET} 启停 ${FG_CYAN}c${RESET} 清 ${FG_CYAN}l${RESET} EN ${FG_CYAN}q${RESET} 退`,
+    helpBarAscii: ` ${FG_CYAN}Up/Dn${RESET} 切标签 ${FG_CYAN}u/d${RESET} 滚 ${FG_CYAN}f${RESET} 追尾 ${FG_CYAN}v${RESET} 选中 ${FG_CYAN}y${RESET} 复制 ${FG_CYAN}r${RESET} 重启 ${FG_CYAN}x${RESET} 启停 ${FG_CYAN}c${RESET} 清 ${FG_CYAN}l${RESET} EN ${FG_CYAN}q${RESET} 退`,
     cliHelp: `Usage: runallx [options] <npm|yarn|pnpm> <script1> [script2 ...]
 
 Options:
   --plain, --no-tui          使用纯文本前缀流输出 禁用 TUI
+  --tui                      强制启用 TUI 界面
   --restart, --auto-restart  任务退出后延迟 1.5s 自动重启
   --lang <zh|en>             指定界面语言 默认自动检测系统语言
+  -v, --version              显示版本号
   -h, --help                 显示帮助信息
 
 TUI 快捷键:
@@ -138,12 +141,15 @@ TUI 快捷键:
     nothingToCopy: 'No logs to copy',
     copyFailed: 'Failed to copy to clipboard',
     helpBar: ` ${FG_CYAN}↑/↓${RESET} Tab ${FG_CYAN}u/d${RESET} Scr ${FG_CYAN}f${RESET} Fol ${FG_CYAN}v${RESET} Sel ${FG_CYAN}y${RESET} Copy ${FG_CYAN}r${RESET} Rst ${FG_CYAN}x${RESET} Tog ${FG_CYAN}c${RESET} Clr ${FG_CYAN}l${RESET} 中文 ${FG_CYAN}q${RESET} Quit`,
+    helpBarAscii: ` ${FG_CYAN}Up/Dn${RESET} Tab ${FG_CYAN}u/d${RESET} Scr ${FG_CYAN}f${RESET} Fol ${FG_CYAN}v${RESET} Sel ${FG_CYAN}y${RESET} Copy ${FG_CYAN}r${RESET} Rst ${FG_CYAN}x${RESET} Tog ${FG_CYAN}c${RESET} Clr ${FG_CYAN}l${RESET} 中文 ${FG_CYAN}q${RESET} Quit`,
     cliHelp: `Usage: runallx [options] <npm|yarn|pnpm> <script1> [script2 ...]
 
 Options:
   --plain, --no-tui          Use plain prefixed stream output disable TUI
+  --tui                      Force TUI mode
   --restart, --auto-restart  Auto restart exited tasks after 1.5s
   --lang <zh|en>             Set UI language defaults to system locale
+  -v, --version              Show version number
   -h, --help                 Show help message
 
 TUI Shortcuts:
