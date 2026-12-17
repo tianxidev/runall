@@ -1,6 +1,6 @@
 {
   "name": "runallx",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "run all package.json",
   "keywords": [
     "cli",
@@ -29,6 +29,11 @@
   "bin": {
     "runallx": "bin/runallx.js"
   },
+  "files": [
+    "bin",
+    "src",
+    "readme.md"
+  ],
   "scripts": {
     "runallx": "node bin/runallx.js",
     "test": "echo \"Error: no test specified\" && exit 1"
