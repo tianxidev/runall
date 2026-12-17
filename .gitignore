@@ -1,3 +1,8 @@
 .vscode
 .DS_Store
 /node_modules
+docs
+.agent/
+.agents/
+AGENTS.md
+llms.md

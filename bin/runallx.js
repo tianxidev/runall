@@ -1,21 +1,70 @@
 #!/usr/bin/env node
 
 import { readFileSync } from 'fs';
-import { spawn } from 'child_process';
 import path from 'path';
 import process from 'process';
-import readline from 'readline';
+import { TaskRunner } from '../src/runner.js';
+import { TuiApp } from '../src/tui.js';
+import { detectLocale, getMessages, normalizeLocale } from '../src/i18n.js';
 
-if (process.argv.length < 4) {
-  console.error('Usage: runall <npm|yarn|pnpm> <script1> [script2 ...]');
+function parseArgs(argv) {
+  const options = {
+    help: false,
+    plain: false,
+    autoRestart: false,
+    lang: null,
+  };
+  const positional = [];
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === '-h' || arg === '--help') {
+      options.help = true;
+    } else if (arg === '--plain' || arg === '--no-tui') {
+      options.plain = true;
+    } else if (arg === '--restart' || arg === '--auto-restart') {
+      options.autoRestart = true;
+    } else if (arg === '--lang' || arg.startsWith('--lang=')) {
+      const rawLang = arg === '--lang' ? argv[++i] : arg.slice('--lang='.length);
+      if (!rawLang || rawLang.startsWith('-')) {
+        console.error('runallx: --lang requires a value (zh or en)');
+        process.exit(1);
+      }
+      const normalized = normalizeLocale(rawLang);
+      if (!normalized) {
+        console.error(`runallx: unsupported language "${rawLang}" (expected zh or en)`);
+        process.exit(1);
+      }
+      options.lang = normalized;
+    } else if (arg.startsWith('-')) {
+      console.error(`runallx: unknown option "${arg}"`);
+      process.exit(1);
+    } else {
+      positional.push(arg);
+    }
+  }
+
+  return { options, positional };
+}
+
+const { options, positional } = parseArgs(process.argv.slice(2));
+const locale = options.lang || detectLocale();
+
+if (options.help) {
+  console.log(getMessages(locale).cliHelp);
+  process.exit(0);
+}
+
+if (positional.length < 2) {
+  console.error('Usage: runallx [options] <npm|yarn|pnpm> <script1> [script2 ...]');
   process.exit(1);
 }
 
-const pm = process.argv[2];
-const scriptNames = process.argv.slice(3);
+const pm = positional[0];
+const rawScripts = positional.slice(1);
 
 if (!['yarn', 'npm', 'pnpm'].includes(pm)) {
-  console.error(`runall: unsupported package manager "${pm}"`);
+  console.error(`runallx: unsupported package manager "${pm}"`);
   process.exit(1);
 }
 
@@ -24,61 +73,58 @@ let pkg;
 try {
   pkg = JSON.parse(readFileSync(pkgPath, 'utf-8'));
 } catch {
-  console.error('runall: cannot find package.json in current directory');
+  console.error('runallx: cannot find package.json in current directory');
   process.exit(1);
 }
 
 const scripts = pkg.scripts || {};
+const seen = new Set();
+const scriptNames = [];
 
-for (const name of scriptNames) {
-  if (!scripts[name]) {
-    console.error(`runall: script "${name}" not found in package.json`);
+for (const name of rawScripts) {
+  if (!Object.prototype.hasOwnProperty.call(scripts, name)) {
+    console.error(`runallx: script "${name}" not found in package.json`);
     process.exit(1);
+  }
+  if (!seen.has(name)) {
+    seen.add(name);
+    scriptNames.push(name);
   }
 }
 
-console.log(`runall: using package manager "${pm}"`);
-console.log(`runall: starting ${scriptNames.join(', ')}`);
+const useTui = !options.plain && Boolean(process.stdout.isTTY && process.stdin.isTTY);
 
-const children = [];
+const runner = new TaskRunner({
+  pm,
+  scriptNames,
+  autoRestart: options.autoRestart,
+  color: true,
+});
 
-function spawnScript(name) {
-  const args = pm === 'npm' ? ['run', name] : [name];
+if (useTui) {
+  const tui = new TuiApp(runner, { locale });
+  tui.start();
+  runner.startAll();
+} else {
+  console.log(`runallx: using package manager "${pm}"`);
+  console.log(`runallx: starting ${scriptNames.join(', ')}`);
 
-  const child = spawn(pm, args, {
-    shell: true,
-    stdio: ['inherit', 'pipe', 'pipe'],
-    env: process.env,
+  runner.on('log', (_index, entry) => {
+    const line = `[${entry.taskName}] ${entry.text}`;
+    if (entry.stream === 'stderr') {
+      console.error(line);
+    } else {
+      console.log(line);
+    }
   });
 
-  readline.createInterface({ input: child.stdout }).on('line', line => {
-    console.log(`[${name}] ${line}`);
-  });
+  const handleStop = () => {
+    console.log('\nrunallx: stopping all processes...');
+    runner.shutdown().then(() => process.exit(0));
+  };
 
-  readline.createInterface({ input: child.stderr }).on('line', line => {
-    console.error(`[${name}] ${line}`);
-  });
+  process.on('SIGINT', handleStop);
+  process.on('SIGTERM', handleStop);
 
-  child.on('exit', (code, signal) => {
-    console.log(`[${name}] exited with code ${code} signal ${signal}`);
-    setTimeout(() => {
-      console.log(`[${name}] restarting...`);
-      const newChild = spawnScript(name);
-      const index = children.findIndex(c => c.name === name);
-      if (index !== -1) children[index].child = newChild;
-    }, 1500);
-  });
-
-  return child;
+  runner.startAll();
 }
-
-scriptNames.forEach(name => {
-  const child = spawnScript(name);
-  children.push({ name, child });
-});
-
-process.on('SIGINT', () => {
-  console.log('\nrunall: stopping all processes...');
-  children.forEach(c => c.child.kill('SIGINT'));
-  process.exit(0);
-});
